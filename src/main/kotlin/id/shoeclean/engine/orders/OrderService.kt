@@ -12,6 +12,8 @@ import id.shoeclean.engine.transaction.TransactionService
 import id.shoeclean.engine.vouchers.Voucher
 import id.shoeclean.engine.vouchers.VoucherService
 import jakarta.transaction.Transactional
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
 
 /**
@@ -55,7 +57,25 @@ class OrderService(
     fun getDetails(accountId: Long, uscId: String): OrderDetailResponse {
         val order = get(accountId, uscId)
         // -- map and return the details of Order --
-        return order.toOrderDetailResponse(order.voucher)
+        return order.toDetails()
+    }
+
+    /**
+     * a function to find all [Order] of an account, newest first. This is the base of the order tracking feature.
+     *
+     * @param accountId the account unique identifier.
+     * @param status the optional [OrderStatus] to filter the orders.
+     * @param pageable the [Pageable].
+     * @return the [Page] of [OrderSummaryResponse].
+     */
+    fun findAll(accountId: Long, status: OrderStatus?, pageable: Pageable): Page<OrderSummaryResponse> {
+        val account = accountService.get(accountId)
+        val orders = if (status == null) {
+            orderRepository.findAllByAccount(account, pageable)
+        } else {
+            orderRepository.findAllByAccountAndStatus(account, status, pageable)
+        }
+        return orders.map { it.toOrderSummaryResponse(transactionService.findByOrder(it)) }
     }
 
     /**
@@ -163,7 +183,7 @@ class OrderService(
         if (!order.status.isCancelableByCustomer) {
             throw InvalidOrderStatusException("order '$uscId' cannot be canceled because it is ${order.status}")
         }
-        return order.moveTo(OrderStatus.CANCELED).toOrderDetailResponse(order.voucher)
+        return order.moveTo(OrderStatus.CANCELED).toDetails()
     }
 
     /**
@@ -181,6 +201,17 @@ class OrderService(
             this.voucher?.let { voucherService.release(it) }
         }
         return saved ?: this
+    }
+
+    /**
+     * a private function to map the [Order] to [OrderDetailResponse] including the payment information.
+     *
+     * @return the [OrderDetailResponse].
+     */
+    private fun Order.toDetails(): OrderDetailResponse {
+        // -- validate the uscId first so an incomplete order fails fast --
+        requireNotNull(this.uscId) { "USC ID must not be null" }
+        return this.toOrderDetailResponse(this.voucher, transactionService.findByOrder(this))
     }
 
     /**

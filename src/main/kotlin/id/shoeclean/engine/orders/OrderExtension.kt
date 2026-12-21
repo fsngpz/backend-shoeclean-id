@@ -1,6 +1,8 @@
 package id.shoeclean.engine.orders
 
 import id.shoeclean.engine.addresses.toResponse
+import id.shoeclean.engine.sneakers.toResponse
+import id.shoeclean.engine.transaction.Transaction
 import id.shoeclean.engine.vouchers.AmountType
 import id.shoeclean.engine.vouchers.Voucher
 import id.shoeclean.engine.vouchers.VoucherType
@@ -27,7 +29,7 @@ fun Order.toSubmitOrderResponse(): SubmitOrderResponse {
  *
  * @return the [OrderDetailResponse].
  */
-fun Order.toOrderDetailResponse(voucher: Voucher?): OrderDetailResponse {
+fun Order.toOrderDetailResponse(voucher: Voucher?, transaction: Transaction? = null): OrderDetailResponse {
     val uscId = this.uscId
     // -- validate the field orderId --
     requireNotNull(uscId) { "USC ID must not be null" }
@@ -50,7 +52,40 @@ fun Order.toOrderDetailResponse(voucher: Voucher?): OrderDetailResponse {
         discount = discount,
         deliveryFee = BigDecimal.ZERO, // TODO: now the delivery hardcoded to be ZERO
         subtotal = subtotal,
-        totalAmount = totalAmount
+        totalAmount = totalAmount,
+        status = this.status,
+        nextStatuses = this.status.nextStatuses.toList(),
+        isCancelable = this.status.isCancelableByCustomer,
+        sneakers = this.orderSneakers.map { it.sneaker.toResponse() },
+        voucherCode = voucher?.code,
+        paymentMethod = transaction?.method,
+        paymentStatus = transaction?.status,
+        createdAt = this.createdAt,
+        updatedAt = this.updatedAt
+    )
+}
+
+/**
+ * an extension function to convert the [Order] to [OrderSummaryResponse].
+ *
+ * @param transaction the [Transaction] of the order, null when the order is not confirmed yet.
+ * @return the [OrderSummaryResponse].
+ */
+fun Order.toOrderSummaryResponse(transaction: Transaction?): OrderSummaryResponse {
+    val uscId = this.uscId
+    // -- validate the field orderId --
+    requireNotNull(uscId) { "USC ID must not be null" }
+    val details = this.toOrderDetailResponse(this.voucher, transaction)
+    return OrderSummaryResponse(
+        uscId = uscId,
+        serviceType = this.catalog.serviceType,
+        totalPairs = this.totalPairs,
+        status = this.status,
+        totalAmount = details.totalAmount,
+        paymentMethod = transaction?.method,
+        paymentStatus = transaction?.status,
+        createdAt = this.createdAt,
+        updatedAt = this.updatedAt
     )
 }
 

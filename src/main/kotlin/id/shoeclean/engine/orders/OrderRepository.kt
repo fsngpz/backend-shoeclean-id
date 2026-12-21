@@ -1,6 +1,8 @@
 package id.shoeclean.engine.orders
 
 import id.shoeclean.engine.accounts.Account
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 
 /**
@@ -19,4 +21,23 @@ interface OrderRepository : JpaRepository<Order, Long> {
      * @return the [Order] or null.
      */
     fun findByUscIdAndAccount(uscId: String, account: Account): Order?
+
+    /**
+     * a method to find all [Order] of an [Account].
+     *
+     * @param account the [Account] instance.
+     * @param pageable the [Pageable].
+     * @return the [Page] of [Order].
+     */
+    fun findAllByAccount(account: Account, pageable: Pageable): Page<Order>
+
+    /**
+     * a method to find all [Order] of an [Account] with a specific status.
+     *
+     * @param account the [Account] instance.
+     * @param status the [OrderStatus].
+     * @param pageable the [Pageable].
+     * @return the [Page] of [Order].
+     */
+    fun findAllByAccountAndStatus(account: Account, status: OrderStatus, pageable: Pageable): Page<Order>
 }

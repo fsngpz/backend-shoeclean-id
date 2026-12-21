@@ -9,9 +9,12 @@ import id.shoeclean.engine.catalogs.CatalogService
 import id.shoeclean.engine.catalogs.ServiceType
 import id.shoeclean.engine.exceptions.InvalidOrderStatusException
 import id.shoeclean.engine.exceptions.OrderNotFoundException
+import id.shoeclean.engine.sneakers.Sneaker
 import id.shoeclean.engine.transaction.EventNewTransactionRequest
+import id.shoeclean.engine.transaction.Transaction
 import id.shoeclean.engine.transaction.TransactionMethod
 import id.shoeclean.engine.transaction.TransactionService
+import id.shoeclean.engine.transaction.TransactionStatus
 import id.shoeclean.engine.vouchers.AmountType
 import id.shoeclean.engine.vouchers.Voucher
 import id.shoeclean.engine.vouchers.VoucherService
@@ -29,6 +32,8 @@ import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.mock.mockito.MockBean
+import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.PageRequest
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 import kotlin.random.Random
@@ -827,6 +832,86 @@ class OrderServiceTest(@Autowired private val orderService: OrderService) {
 
         assertThat(mockOrder.status).isEqualTo(OrderStatus.ON_PICKUP)
         verify(mockTransactionService, never()).cancel(any<Order>())
+    }
+
+    @Test
+    fun `getDetails, includes status, sneakers and payment information`() {
+        val mockAccount = mock<Account>()
+        val mockCatalog = Catalog(ServiceType.DEEP_CLEANING, "Test", BigDecimal("15000"))
+        val order = Order(mockAccount, createMockAddress(), mockCatalog, OrderStatus.ON_PICKUP, 1).apply {
+            this.uscId = "USC111"
+        }
+        val sneaker = Sneaker(mockAccount, "nike", "white").apply { this.id = 7L }
+        order.orderSneakers = setOf(OrderSneaker(sneaker, order))
+        val transaction = Transaction(order, BigDecimal(15_000), BigDecimal.ZERO).apply {
+            this.method = TransactionMethod.CASH_ON_DELIVERY
+            this.status = TransactionStatus.UNPAID
+        }
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findByUscIdAndAccount(any<String>(), any<Account>())).thenReturn(order)
+        whenever(mockTransactionService.findByOrder(order)).thenReturn(transaction)
+
+        val result = orderService.getDetails(1L, "USC111")
+
+        assertThat(result.status).isEqualTo(OrderStatus.ON_PICKUP)
+        assertThat(result.nextStatuses).containsExactlyInAnyOrder(OrderStatus.CLEANING, OrderStatus.CANCELED)
+        assertThat(result.isCancelable).isFalse
+        assertThat(result.sneakers).hasSize(1)
+        assertThat(result.sneakers.first().brand).isEqualTo("nike")
+        assertThat(result.paymentMethod).isEqualTo(TransactionMethod.CASH_ON_DELIVERY)
+        assertThat(result.paymentStatus).isEqualTo(TransactionStatus.UNPAID)
+        assertThat(result.createdAt).isNotNull
+    }
+
+    @Test
+    fun `getDetails, unconfirmed order has no payment information`() {
+        val mockAccount = mock<Account>()
+        val mockCatalog = Catalog(ServiceType.DEEP_CLEANING, "Test", BigDecimal("15000"))
+        val order = Order(mockAccount, createMockAddress(), mockCatalog, OrderStatus.PENDING_CONFIRMATION, 1)
+            .apply { this.uscId = "USC111" }
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findByUscIdAndAccount(any<String>(), any<Account>())).thenReturn(order)
+        whenever(mockTransactionService.findByOrder(order)).thenReturn(null)
+
+        val result = orderService.getDetails(1L, "USC111")
+
+        assertThat(result.paymentMethod).isNull()
+        assertThat(result.paymentStatus).isNull()
+        assertThat(result.isCancelable).isTrue
+    }
+
+    @Test
+    fun `findAll, without status filter returns all orders of the account`() {
+        val mockAccount = mock<Account>()
+        val mockCatalog = Catalog(ServiceType.RAPID_CLEANING, "Test", BigDecimal("45000"))
+        val order = Order(mockAccount, createMockAddress(), mockCatalog, OrderStatus.CLEANING, 2)
+            .apply { this.uscId = "USC222" }
+        val pageable = PageRequest.of(0, 10)
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findAllByAccount(mockAccount, pageable)).thenReturn(PageImpl(listOf(order)))
+
+        val result = orderService.findAll(1L, null, pageable)
+
+        assertThat(result.content).hasSize(1)
+        val summary = result.content.first()
+        assertThat(summary.uscId).isEqualTo("USC222")
+        assertThat(summary.status).isEqualTo(OrderStatus.CLEANING)
+        assertThat(summary.totalAmount).isEqualByComparingTo(BigDecimal(90_000))
+        verify(mockOrderRepository, never()).findAllByAccountAndStatus(any(), any(), any())
+    }
+
+    @Test
+    fun `findAll, with status filter`() {
+        val mockAccount = mock<Account>()
+        val pageable = PageRequest.of(0, 10)
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findAllByAccountAndStatus(mockAccount, OrderStatus.DELIVERED, pageable))
+            .thenReturn(PageImpl(listOf()))
+
+        val result = orderService.findAll(1L, OrderStatus.DELIVERED, pageable)
+
+        assertThat(result.content).isEmpty()
+        verify(mockOrderRepository).findAllByAccountAndStatus(mockAccount, OrderStatus.DELIVERED, pageable)
     }
 
     private fun createMockAddress(): Address {
