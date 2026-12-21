@@ -914,6 +914,95 @@ class OrderServiceTest(@Autowired private val orderService: OrderService) {
         verify(mockOrderRepository).findAllByAccountAndStatus(mockAccount, OrderStatus.DELIVERED, pageable)
     }
 
+    @Test
+    fun `updateStatus, moves the order to the next status`() {
+        val order = createOrder(OrderStatus.PENDING)
+        whenever(mockOrderRepository.findByUscId("USC111")).thenReturn(order)
+        whenever(mockOrderRepository.save(any<Order>())).thenAnswer { it.getArgument<Order>(0) }
+
+        val result = orderService.updateStatus("USC111", OrderStatus.ON_PICKUP)
+
+        assertThat(result.status).isEqualTo(OrderStatus.ON_PICKUP)
+        verify(mockOrderRepository).save(order)
+        verify(mockTransactionService, never()).cancel(any<Order>())
+    }
+
+    @Test
+    fun `updateStatus, invalid transition is rejected`() {
+        val order = createOrder(OrderStatus.PENDING)
+        whenever(mockOrderRepository.findByUscId("USC111")).thenReturn(order)
+
+        assertThrows<InvalidOrderStatusException> { orderService.updateStatus("USC111", OrderStatus.DELIVERED) }
+
+        assertThat(order.status).isEqualTo(OrderStatus.PENDING)
+        verify(mockOrderRepository, never()).save(any<Order>())
+    }
+
+    @Test
+    fun `updateStatus, backoffice cannot confirm on behalf of the customer`() {
+        val order = createOrder(OrderStatus.PENDING_CONFIRMATION)
+        whenever(mockOrderRepository.findByUscId("USC111")).thenReturn(order)
+
+        assertThrows<InvalidOrderStatusException> { orderService.updateStatus("USC111", OrderStatus.PENDING) }
+    }
+
+    @Test
+    fun `updateStatus, canceling cancels the transaction`() {
+        val order = createOrder(OrderStatus.ON_PICKUP)
+        whenever(mockOrderRepository.findByUscId("USC111")).thenReturn(order)
+        whenever(mockOrderRepository.save(any<Order>())).thenAnswer { it.getArgument<Order>(0) }
+
+        orderService.updateStatus("USC111", OrderStatus.CANCELED)
+
+        verify(mockTransactionService).cancel(order)
+    }
+
+    @Test
+    fun `updateStatus, unknown order`() {
+        whenever(mockOrderRepository.findByUscId(any<String>())).thenReturn(null)
+
+        assertThrows<OrderNotFoundException> { orderService.updateStatus("NOPE", OrderStatus.ON_PICKUP) }
+    }
+
+    @Test
+    fun `markAsPaid, marks the transaction as paid`() {
+        val order = createOrder(OrderStatus.DELIVERED)
+        val transaction = Transaction(order, BigDecimal(15_000), BigDecimal.ZERO).apply {
+            this.status = TransactionStatus.PAID
+        }
+        whenever(mockOrderRepository.findByUscId("USC111")).thenReturn(order)
+        whenever(mockTransactionService.markAsPaid(order)).thenReturn(transaction)
+
+        val result = orderService.markAsPaid("USC111")
+
+        assertThat(result.paymentStatus).isEqualTo(TransactionStatus.PAID)
+    }
+
+    @Test
+    fun `markAsPaid, canceled or unconfirmed order cannot be paid`() {
+        listOf(OrderStatus.CANCELED, OrderStatus.PENDING_CONFIRMATION).forEach { status ->
+            whenever(mockOrderRepository.findByUscId("USC111")).thenReturn(createOrder(status))
+            assertThrows<InvalidOrderStatusException> { orderService.markAsPaid("USC111") }
+        }
+        verify(mockTransactionService, never()).markAsPaid(any<Order>())
+    }
+
+    @Test
+    fun `findAll for backoffice, filters by status`() {
+        val pageable = PageRequest.of(0, 20)
+        whenever(mockOrderRepository.findAllByStatus(OrderStatus.PENDING, pageable))
+            .thenReturn(PageImpl(listOf(createOrder(OrderStatus.PENDING))))
+
+        val result = orderService.findAll(OrderStatus.PENDING, pageable)
+
+        assertThat(result.content).extracting<OrderStatus> { it.status }.containsExactly(OrderStatus.PENDING)
+    }
+
+    private fun createOrder(status: OrderStatus): Order {
+        val catalog = Catalog(ServiceType.DEEP_CLEANING, "Test", BigDecimal("15000"))
+        return Order(mock<Account>(), createMockAddress(), catalog, status, 1).apply { this.uscId = "USC111" }
+    }
+
     private fun createMockAddress(): Address {
         val mockAccount = mock<Account>()
         val label = "My House"

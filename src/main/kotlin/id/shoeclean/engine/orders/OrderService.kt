@@ -48,6 +48,43 @@ class OrderService(
     }
 
     /**
+     * a function to find the [Order] by the order unique identifier regardless of the owner. Used by backoffice.
+     *
+     * @param uscId the urban sneaker care order unique identifier.
+     * @return the [Order] instance.
+     */
+    fun getByUscId(uscId: String): Order {
+        return orderRepository.findByUscId(uscId)
+            ?: throw OrderNotFoundException("no order was found with id '$uscId'")
+    }
+
+    /**
+     * a function to retrieve the [OrderDetailResponse] regardless of the owner. Used by backoffice.
+     *
+     * @param uscId the order unique identifier.
+     * @return the [OrderDetailResponse].
+     */
+    fun getDetails(uscId: String): OrderDetailResponse {
+        return getByUscId(uscId).toDetails()
+    }
+
+    /**
+     * a function to find all [Order] of all accounts. Used by backoffice.
+     *
+     * @param status the optional [OrderStatus] to filter the orders.
+     * @param pageable the [Pageable].
+     * @return the [Page] of [OrderSummaryResponse].
+     */
+    fun findAll(status: OrderStatus?, pageable: Pageable): Page<OrderSummaryResponse> {
+        val orders = if (status == null) {
+            orderRepository.findAll(pageable)
+        } else {
+            orderRepository.findAllByStatus(status, pageable)
+        }
+        return orders.map { it.toOrderSummaryResponse(transactionService.findByOrder(it)) }
+    }
+
+    /**
      * a function to retrieve the [OrderDetailResponse].
      *
      * @param accountId the account unique identifier.
@@ -184,6 +221,45 @@ class OrderService(
             throw InvalidOrderStatusException("order '$uscId' cannot be canceled because it is ${order.status}")
         }
         return order.moveTo(OrderStatus.CANCELED).toDetails()
+    }
+
+    /**
+     * a function to update the status of an [Order]. Used by backoffice to move the order along the lifecycle.
+     *
+     * @param uscId the urban sole care unique identifier.
+     * @param status the target [OrderStatus].
+     * @return the updated [OrderDetailResponse].
+     */
+    @Transactional
+    fun updateStatus(uscId: String, status: OrderStatus): OrderDetailResponse {
+        val order = getByUscId(uscId)
+        // -- confirming an order creates the transaction, so it must be done by the customer --
+        if (order.status == OrderStatus.PENDING_CONFIRMATION && status == OrderStatus.PENDING) {
+            throw InvalidOrderStatusException("order '$uscId' must be confirmed by the customer")
+        }
+        if (!order.status.canTransitionTo(status)) {
+            throw InvalidOrderStatusException(
+                "order '$uscId' cannot move from ${order.status} to $status, allowed: ${order.status.nextStatuses}"
+            )
+        }
+        return order.moveTo(status).toDetails()
+    }
+
+    /**
+     * a function to mark the payment of an [Order] as paid, e.g. after the courier collected the cash
+     * (Cash on Delivery). Used by backoffice.
+     *
+     * @param uscId the urban sole care unique identifier.
+     * @return the updated [OrderDetailResponse].
+     */
+    @Transactional
+    fun markAsPaid(uscId: String): OrderDetailResponse {
+        val order = getByUscId(uscId)
+        if (order.status == OrderStatus.CANCELED || order.status == OrderStatus.PENDING_CONFIRMATION) {
+            throw InvalidOrderStatusException("order '$uscId' cannot be paid because it is ${order.status}")
+        }
+        val transaction = transactionService.markAsPaid(order)
+        return order.toOrderDetailResponse(order.voucher, transaction)
     }
 
     /**

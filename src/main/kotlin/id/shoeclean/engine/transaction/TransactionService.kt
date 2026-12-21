@@ -1,6 +1,8 @@
 package id.shoeclean.engine.transaction
 
 import id.shoeclean.engine.exceptions.DuplicateTransactionException
+import id.shoeclean.engine.exceptions.InvalidOrderStatusException
+import id.shoeclean.engine.exceptions.TransactionNotFoundException
 import id.shoeclean.engine.orders.Order
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
@@ -86,6 +88,28 @@ class TransactionService(private val transactionRepository: TransactionRepositor
      */
     fun findByOrder(order: Order): Transaction? {
         return transactionRepository.findByOrder(order)
+    }
+
+    /**
+     * a function to mark the [Transaction] of the given [Order] as paid. This is used for the manual payment
+     * (e.g. Cash on Delivery) once the cash was collected by the courier.
+     *
+     * @param order the [Order] instance.
+     * @return the updated [Transaction].
+     */
+    fun markAsPaid(order: Order): Transaction {
+        val transaction = findByOrder(order)
+            ?: throw TransactionNotFoundException("no transaction was found for order '${order.uscId}'")
+        // -- a canceled transaction cannot be paid --
+        if (transaction.status == TransactionStatus.CANCELED) {
+            throw InvalidOrderStatusException("transaction of order '${order.uscId}' was canceled")
+        }
+        // -- nothing to do when the transaction is already paid --
+        if (transaction.status == TransactionStatus.PAID) {
+            return transaction
+        }
+        transaction.status = TransactionStatus.PAID
+        return transactionRepository.save(transaction)
     }
 
     /**

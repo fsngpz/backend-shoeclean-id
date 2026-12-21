@@ -1,6 +1,8 @@
 package id.shoeclean.engine.transaction
 
 import id.shoeclean.engine.exceptions.DuplicateTransactionException
+import id.shoeclean.engine.exceptions.InvalidOrderStatusException
+import id.shoeclean.engine.exceptions.TransactionNotFoundException
 import id.shoeclean.engine.orders.Order
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -226,5 +228,50 @@ class TransactionServiceTest(@Autowired private val transactionService: Transact
         val result = transactionService.create(request)
 
         assertThat(result.status).isEqualTo(TransactionStatus.PAID)
+    }
+
+    @Test
+    fun `markAsPaid, sets UNPAID transaction to PAID`() {
+        val mockOrder = mock<Order>()
+        val transaction = Transaction(mockOrder, BigDecimal(10_000), BigDecimal.ZERO)
+        whenever(mockTransactionRepository.findByOrder(mockOrder)).thenReturn(transaction)
+        whenever(mockTransactionRepository.save(any<Transaction>())).thenAnswer { it.getArgument<Transaction>(0) }
+
+        val result = transactionService.markAsPaid(mockOrder)
+
+        assertThat(result.status).isEqualTo(TransactionStatus.PAID)
+        verify(mockTransactionRepository).save(transaction)
+    }
+
+    @Test
+    fun `markAsPaid, already paid is idempotent`() {
+        val mockOrder = mock<Order>()
+        val transaction = Transaction(mockOrder, BigDecimal(10_000), BigDecimal.ZERO).apply {
+            this.status = TransactionStatus.PAID
+        }
+        whenever(mockTransactionRepository.findByOrder(mockOrder)).thenReturn(transaction)
+
+        transactionService.markAsPaid(mockOrder)
+
+        verify(mockTransactionRepository, never()).save(any<Transaction>())
+    }
+
+    @Test
+    fun `markAsPaid, canceled transaction cannot be paid`() {
+        val mockOrder = mock<Order>()
+        val transaction = Transaction(mockOrder, BigDecimal(10_000), BigDecimal.ZERO).apply {
+            this.status = TransactionStatus.CANCELED
+        }
+        whenever(mockTransactionRepository.findByOrder(mockOrder)).thenReturn(transaction)
+
+        assertThrows<InvalidOrderStatusException> { transactionService.markAsPaid(mockOrder) }
+    }
+
+    @Test
+    fun `markAsPaid, no transaction`() {
+        val mockOrder = mock<Order>()
+        whenever(mockTransactionRepository.findByOrder(mockOrder)).thenReturn(null)
+
+        assertThrows<TransactionNotFoundException> { transactionService.markAsPaid(mockOrder) }
     }
 }

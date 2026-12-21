@@ -40,4 +40,21 @@ interface OrderRepository : JpaRepository<Order, Long> {
      * @return the [Page] of [Order].
      */
     fun findAllByAccountAndStatus(account: Account, status: OrderStatus, pageable: Pageable): Page<Order>
+
+    /**
+     * a method to find the [Order] by the order unique identifier, regardless of the owner. Used by backoffice.
+     *
+     * @param uscId the Urban Sneaker Care order unique identifier.
+     * @return the [Order] or null.
+     */
+    fun findByUscId(uscId: String): Order?
+
+    /**
+     * a method to find all [Order] with a specific status. Used by backoffice.
+     *
+     * @param status the [OrderStatus].
+     * @param pageable the [Pageable].
+     * @return the [Page] of [Order].
+     */
+    fun findAllByStatus(status: OrderStatus, pageable: Pageable): Page<Order>
 }
