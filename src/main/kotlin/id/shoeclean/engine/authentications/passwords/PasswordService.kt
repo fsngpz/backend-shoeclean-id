@@ -28,8 +28,8 @@ class PasswordService(
         val user = userService.getByEmail(email)
         // -- create the token uid for user instance --
         val tokenUid = userService.createTokenUid(user)
-        // -- publish the event for reset password --
-        emailEventNotificationPublisher.publishEmailForgotPassword(email)
+        // -- publish the event for reset password, the email contains the link with the token --
+        emailEventNotificationPublisher.publishEmailForgotPassword(user.email, tokenUid)
     }
 
     /**
@@ -39,10 +39,26 @@ class PasswordService(
      * @param newPassword the desire new password.
      */
     fun resetPassword(tokenUid: String, newPassword: String) {
+        validatePassword(newPassword)
         // -- find the user by token uid --
         val user = userService.findByTokenUid(tokenUid) ?: throw NoSuchElementException("token uid $tokenUid not found")
         // -- setup new password of user --
         val encodedPassword = passwordEncoder.encode(newPassword)
         return userService.updateUserPassword(user, encodedPassword)
+    }
+
+    companion object {
+        const val MIN_PASSWORD_LENGTH = 8
+
+        /**
+         * a function to validate the password policy.
+         *
+         * @param password the password.
+         */
+        fun validatePassword(password: String) {
+            require(password.length >= MIN_PASSWORD_LENGTH) {
+                "password must be at least $MIN_PASSWORD_LENGTH characters"
+            }
+        }
     }
 }
