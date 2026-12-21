@@ -180,4 +180,51 @@ class TransactionServiceTest(@Autowired private val transactionService: Transact
         assertThat(capturedCreatedAtFrom).isNotNull
         assertThat(capturedCreatedAtTo).isNotNull
     }
+
+    @Test
+    fun `findByOrder, delegates to repository`() {
+        val mockOrder = mock<Order>()
+        val mockTransaction = mock<Transaction>()
+        whenever(mockTransactionRepository.findByOrder(mockOrder)).thenReturn(mockTransaction)
+
+        assertThat(transactionService.findByOrder(mockOrder)).isSameAs(mockTransaction)
+    }
+
+    @Test
+    fun `cancel, sets the transaction status to CANCELED`() {
+        val mockOrder = mock<Order>()
+        val transaction = Transaction(mockOrder, BigDecimal(10_000), BigDecimal.ZERO)
+        whenever(mockTransactionRepository.findByOrder(mockOrder)).thenReturn(transaction)
+
+        transactionService.cancel(mockOrder)
+
+        assertThat(transaction.status).isEqualTo(TransactionStatus.CANCELED)
+        verify(mockTransactionRepository).save(transaction)
+    }
+
+    @Test
+    fun `cancel, does nothing when the order has no transaction`() {
+        val mockOrder = mock<Order>()
+        whenever(mockTransactionRepository.findByOrder(mockOrder)).thenReturn(null)
+
+        transactionService.cancel(mockOrder)
+
+        verify(mockTransactionRepository, never()).save(any<Transaction>())
+    }
+
+    @Test
+    fun `create, final amount zero with decimal scale is PAID`() {
+        val request = EventNewTransactionRequest(
+            mock<Order>(),
+            BigDecimal(10_000),
+            BigDecimal(10_000),
+            BigDecimal("0.00"),
+            TransactionMethod.CASH_ON_DELIVERY
+        )
+        whenever(mockTransactionRepository.save(any<Transaction>())).thenAnswer { it.getArgument<Transaction>(0) }
+
+        val result = transactionService.create(request)
+
+        assertThat(result.status).isEqualTo(TransactionStatus.PAID)
+    }
 }

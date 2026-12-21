@@ -60,7 +60,7 @@ class TransactionService(private val transactionRepository: TransactionRepositor
             throw DuplicateTransactionException("the order ${request.order.uscId} already created")
         }
         // -- determine the transaction status by the finalAmount --
-        val status = if (request.finalAmount == BigDecimal.ZERO) {
+        val status = if (request.finalAmount.compareTo(BigDecimal.ZERO) == 0) {
             TransactionStatus.PAID
         } else {
             TransactionStatus.UNPAID
@@ -76,6 +76,27 @@ class TransactionService(private val transactionRepository: TransactionRepositor
         }
         // -- save the instance --
         return transactionRepository.save(transaction)
+    }
+
+    /**
+     * a function to find the [Transaction] of the given [Order].
+     *
+     * @param order the [Order] instance.
+     * @return the [Transaction] or null when the order is not confirmed yet.
+     */
+    fun findByOrder(order: Order): Transaction? {
+        return transactionRepository.findByOrder(order)
+    }
+
+    /**
+     * a function to cancel the [Transaction] of the given [Order], if any.
+     *
+     * @param order the [Order] instance.
+     */
+    fun cancel(order: Order) {
+        val transaction = findByOrder(order) ?: return
+        transaction.status = TransactionStatus.CANCELED
+        transactionRepository.save(transaction)
     }
 
     /**

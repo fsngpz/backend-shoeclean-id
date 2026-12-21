@@ -7,9 +7,11 @@ import id.shoeclean.engine.addresses.AddressService
 import id.shoeclean.engine.catalogs.Catalog
 import id.shoeclean.engine.catalogs.CatalogService
 import id.shoeclean.engine.catalogs.ServiceType
+import id.shoeclean.engine.exceptions.InvalidOrderStatusException
 import id.shoeclean.engine.exceptions.OrderNotFoundException
 import id.shoeclean.engine.transaction.EventNewTransactionRequest
 import id.shoeclean.engine.transaction.TransactionMethod
+import id.shoeclean.engine.transaction.TransactionService
 import id.shoeclean.engine.vouchers.AmountType
 import id.shoeclean.engine.vouchers.Voucher
 import id.shoeclean.engine.vouchers.VoucherService
@@ -59,6 +61,9 @@ class OrderServiceTest(@Autowired private val orderService: OrderService) {
 
     @MockBean
     private lateinit var mockOrderEventPublisher: OrderEventPublisher
+
+    @MockBean
+    private lateinit var mockTransactionService: TransactionService
 
     @Test
     fun `dependencies are not null`() {
@@ -714,6 +719,114 @@ class OrderServiceTest(@Autowired private val orderService: OrderService) {
         val result = orderService.getDetails(1L, "USC111")
         assertThat(result.discount).isEqualByComparingTo(BigDecimal(15_000))
         assertThat(result.totalAmount).isEqualByComparingTo(BigDecimal.ZERO)
+    }
+
+    @Test
+    fun `create, total pairs must be at least one`() {
+        assertThrows<IllegalArgumentException> {
+            orderService.create(1L, 1L, listOf(), ServiceType.REPAIR, 0)
+        }
+        verify(mockOrderRepository, never()).save(any<Order>())
+    }
+
+    @Test
+    fun `create, more sneakers than pairs is rejected`() {
+        assertThrows<IllegalArgumentException> {
+            orderService.create(1L, 1L, listOf(1L, 2L, 3L), ServiceType.REPAIR, 2)
+        }
+        verify(mockOrderRepository, never()).save(any<Order>())
+    }
+
+    @Test
+    fun `confirm, moves the order to PENDING and consumes the voucher`() {
+        val mockAccount = mock<Account>()
+        val mockCatalog = Catalog(ServiceType.DEEP_CLEANING, "Test", BigDecimal("15000"))
+        val mockOrder = Order(mockAccount, createMockAddress(), mockCatalog, OrderStatus.PENDING_CONFIRMATION, 2)
+            .apply { this.uscId = "USC111" }
+        val voucher = Voucher("VOUCHX1", VoucherType.FREE_PAIR, AmountType.AMOUNT, BigDecimal(1), OffsetDateTime.now())
+        // -- mock --
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockVoucherService.get(any<String>())).thenReturn(voucher)
+        whenever(mockOrderRepository.findByUscIdAndAccount(any<String>(), any<Account>())).thenReturn(mockOrder)
+
+        // -- execute --
+        orderService.confirm(1L, "USC111", TransactionMethod.CASH_ON_DELIVERY, "VOUCHX1")
+
+        // -- verify --
+        assertThat(mockOrder.status).isEqualTo(OrderStatus.PENDING)
+        assertThat(mockOrder.voucher).isSameAs(voucher)
+        verify(mockVoucherService).consume(voucher)
+        val captor = argumentCaptor<EventNewTransactionRequest>()
+        verify(mockOrderEventPublisher).publish(captor.capture())
+        assertThat(captor.firstValue.method).isEqualTo(TransactionMethod.CASH_ON_DELIVERY)
+        assertThat(captor.firstValue.finalAmount).isEqualByComparingTo(BigDecimal(15_000))
+    }
+
+    @Test
+    fun `confirm, blank voucher code is ignored`() {
+        val mockAccount = mock<Account>()
+        val mockCatalog = Catalog(ServiceType.DEEP_CLEANING, "Test", BigDecimal("15000"))
+        val mockOrder = Order(mockAccount, createMockAddress(), mockCatalog, OrderStatus.PENDING_CONFIRMATION, 1)
+            .apply { this.uscId = "USC111" }
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findByUscIdAndAccount(any<String>(), any<Account>())).thenReturn(mockOrder)
+
+        orderService.confirm(1L, "USC111", TransactionMethod.CASH_ON_DELIVERY, " ")
+
+        verify(mockVoucherService, never()).get(any<String>())
+        assertThat(mockOrder.status).isEqualTo(OrderStatus.PENDING)
+    }
+
+    @Test
+    fun `confirm, an already confirmed order cannot be confirmed again`() {
+        val mockAccount = mock<Account>()
+        val mockCatalog = Catalog(ServiceType.DEEP_CLEANING, "Test", BigDecimal("15000"))
+        val mockOrder = Order(mockAccount, createMockAddress(), mockCatalog, OrderStatus.PENDING, 1)
+            .apply { this.uscId = "USC111" }
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findByUscIdAndAccount(any<String>(), any<Account>())).thenReturn(mockOrder)
+
+        assertThrows<InvalidOrderStatusException> {
+            orderService.confirm(1L, "USC111", TransactionMethod.CASH_ON_DELIVERY, null)
+        }
+
+        verify(mockOrderRepository, never()).save(any<Order>())
+        verify(mockOrderEventPublisher, never()).publish(any<EventNewTransactionRequest>())
+    }
+
+    @Test
+    fun `cancel, success cancels the transaction and releases the voucher`() {
+        val mockAccount = mock<Account>()
+        val mockCatalog = Catalog(ServiceType.DEEP_CLEANING, "Test", BigDecimal("15000"))
+        val voucher = Voucher("VOUCHX1", VoucherType.FREE_PAIR, AmountType.AMOUNT, BigDecimal(1), OffsetDateTime.now())
+        val mockOrder = Order(mockAccount, createMockAddress(), mockCatalog, OrderStatus.PENDING, 1).apply {
+            this.uscId = "USC111"
+            this.voucher = voucher
+        }
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findByUscIdAndAccount(any<String>(), any<Account>())).thenReturn(mockOrder)
+        whenever(mockOrderRepository.save(any<Order>())).thenAnswer { it.getArgument<Order>(0) }
+
+        orderService.cancel(1L, "USC111")
+
+        assertThat(mockOrder.status).isEqualTo(OrderStatus.CANCELED)
+        verify(mockTransactionService).cancel(mockOrder)
+        verify(mockVoucherService).release(voucher)
+    }
+
+    @Test
+    fun `cancel, not allowed after pickup`() {
+        val mockAccount = mock<Account>()
+        val mockCatalog = Catalog(ServiceType.DEEP_CLEANING, "Test", BigDecimal("15000"))
+        val mockOrder = Order(mockAccount, createMockAddress(), mockCatalog, OrderStatus.ON_PICKUP, 1)
+            .apply { this.uscId = "USC111" }
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findByUscIdAndAccount(any<String>(), any<Account>())).thenReturn(mockOrder)
+
+        assertThrows<InvalidOrderStatusException> { orderService.cancel(1L, "USC111") }
+
+        assertThat(mockOrder.status).isEqualTo(OrderStatus.ON_PICKUP)
+        verify(mockTransactionService, never()).cancel(any<Order>())
     }
 
     private fun createMockAddress(): Address {
