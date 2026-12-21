@@ -1,5 +1,6 @@
 package id.shoeclean.engine.orders
 
+import id.shoeclean.engine.accounts.AccountRepository
 import id.shoeclean.engine.authentications.jwt.JwtAuthEntryPoint
 import id.shoeclean.engine.authentications.jwt.JwtAuthFilter
 import id.shoeclean.engine.authentications.jwt.JwtService
@@ -45,6 +46,9 @@ class BackofficeOrderControllerSecurityTest(@Autowired private val mockMvc: Mock
 
     @MockBean
     private lateinit var customUserDetailService: CustomUserDetailService
+
+    @MockBean
+    private lateinit var accountRepository: AccountRepository
 
     @Test
     fun `anonymous request is rejected with 401`() {

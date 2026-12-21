@@ -1,6 +1,7 @@
 package id.shoeclean.engine.sneakers
 
 import com.fasterxml.jackson.databind.JsonNode
+import id.shoeclean.engine.configs.getAccountId
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
@@ -38,7 +39,7 @@ class SneakerController(private val sneakerService: SneakerService) : SneakerSwa
      */
     @GetMapping("/{id}")
     override fun getAddress(@PathVariable id: Long, httpServletRequest: HttpServletRequest): SneakerResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- get the address by id --
         return sneakerService.get(accountId, id).toResponse()
     }
@@ -57,7 +58,7 @@ class SneakerController(private val sneakerService: SneakerService) : SneakerSwa
         @PageableDefault(sort = ["brand"], direction = Sort.Direction.ASC) pageable: Pageable,
         httpServletRequest: HttpServletRequest
     ): Page<SneakerResponse> {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- find all sneaker --
         return sneakerService.findAll(accountId, filter, pageable)
     }
@@ -75,7 +76,7 @@ class SneakerController(private val sneakerService: SneakerService) : SneakerSwa
         @RequestBody request: SneakerRequestNullable,
         httpServletRequest: HttpServletRequest
     ): SneakerResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- validate the request body --
         requireNotNull(request.brand) {
             "field brand cannot be null"
@@ -101,7 +102,7 @@ class SneakerController(private val sneakerService: SneakerService) : SneakerSwa
         @RequestBody request: JsonNode,
         httpServletRequest: HttpServletRequest
     ): SneakerResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- do patch the address --
         return sneakerService.patch(accountId, id, request).toResponse()
     }
@@ -115,7 +116,7 @@ class SneakerController(private val sneakerService: SneakerService) : SneakerSwa
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     override fun delete(@PathVariable id: Long, httpServletRequest: HttpServletRequest) {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- delete the sneaker --
         sneakerService.delete(accountId, id)
     }
