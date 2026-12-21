@@ -1,9 +1,11 @@
 package id.shoeclean.engine.orders
 
 import id.shoeclean.engine.addresses.toResponse
+import id.shoeclean.engine.vouchers.AmountType
 import id.shoeclean.engine.vouchers.Voucher
 import id.shoeclean.engine.vouchers.VoucherType
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 /**
  * an extension function to convert the [Order] to [SubmitOrderResponse].
@@ -74,7 +76,12 @@ fun Order.getDiscount(voucher: Voucher?): BigDecimal {
         price.multiply(freePairs)
     } else {
         val subtotal = price.multiply(totalPairs)
-        var discount = voucher.amount
+        // -- a PERCENTAGE voucher takes a portion of the subtotal, otherwise it is a flat amount --
+        var discount = if (voucher.amountType == AmountType.PERCENTAGE) {
+            subtotal.multiply(voucher.amount).divide(BigDecimal(100), 0, RoundingMode.HALF_UP)
+        } else {
+            voucher.amount
+        }
         // -- when the discount is greater than the subtotal, return the subtotal --
         if (discount > subtotal) {
             discount = subtotal
