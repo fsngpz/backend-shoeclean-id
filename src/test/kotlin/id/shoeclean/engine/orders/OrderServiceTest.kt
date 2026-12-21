@@ -657,6 +657,65 @@ class OrderServiceTest(@Autowired private val orderService: OrderService) {
         verify(mockOrderEventPublisher).publish(any<EventNewTransactionRequest>())
     }
 
+    /**
+     * A 10% PERCENTAGE voucher on 2 pairs of 15_000 (subtotal 30_000) must give 3_000 discount,
+     * not a flat 10 rupiah.
+     */
+    @Test
+    fun `getDetails, with percentage discount voucher`() {
+        val mockAccount = mock<Account>()
+        val mockAddress = createMockAddress()
+        val mockCatalog = Catalog(ServiceType.DEEP_CLEANING, "Test", BigDecimal("15000"))
+        val mockVoucher = Voucher(
+            "TENPERCENT",
+            VoucherType.DISCOUNT,
+            AmountType.PERCENTAGE,
+            BigDecimal(10),
+            OffsetDateTime.now().plusDays(1)
+        )
+        val mockOrder = Order(mockAccount, mockAddress, mockCatalog, OrderStatus.PENDING_CONFIRMATION, 2).apply {
+            this.uscId = "USC111"
+            this.voucher = mockVoucher
+        }
+        // -- mock --
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findByUscIdAndAccount(any<String>(), any<Account>())).thenReturn(mockOrder)
+
+        // -- execute --
+        val result = orderService.getDetails(1L, "USC111")
+        assertThat(result.subtotal).isEqualByComparingTo(BigDecimal(30_000))
+        assertThat(result.discount).isEqualByComparingTo(BigDecimal(3_000))
+        assertThat(result.totalAmount).isEqualByComparingTo(BigDecimal(27_000))
+    }
+
+    /**
+     * A PERCENTAGE voucher above 100% must be capped at the subtotal.
+     */
+    @Test
+    fun `getDetails, percentage voucher is capped at subtotal`() {
+        val mockAccount = mock<Account>()
+        val mockCatalog = Catalog(ServiceType.REPAIR, "Test", BigDecimal("15000"))
+        val mockVoucher = Voucher(
+            "TOOMUCH",
+            VoucherType.DISCOUNT,
+            AmountType.PERCENTAGE,
+            BigDecimal(150),
+            OffsetDateTime.now().plusDays(1)
+        )
+        val mockOrder = Order(mockAccount, createMockAddress(), mockCatalog, OrderStatus.PENDING_CONFIRMATION, 1).apply {
+            this.uscId = "USC111"
+            this.voucher = mockVoucher
+        }
+        // -- mock --
+        whenever(mockAccountService.get(any<Long>())).thenReturn(mockAccount)
+        whenever(mockOrderRepository.findByUscIdAndAccount(any<String>(), any<Account>())).thenReturn(mockOrder)
+
+        // -- execute --
+        val result = orderService.getDetails(1L, "USC111")
+        assertThat(result.discount).isEqualByComparingTo(BigDecimal(15_000))
+        assertThat(result.totalAmount).isEqualByComparingTo(BigDecimal.ZERO)
+    }
+
     private fun createMockAddress(): Address {
         val mockAccount = mock<Account>()
         val label = "My House"

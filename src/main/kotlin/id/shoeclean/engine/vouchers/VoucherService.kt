@@ -38,4 +38,31 @@ class VoucherService(private val voucherRepository: VoucherRepository) {
         // -- return the voucher --
         return voucher
     }
+
+    /**
+     * a function to consume one quota of the [Voucher]. This function is called when an order using the voucher
+     * is confirmed.
+     *
+     * @param voucher the [Voucher] instance.
+     * @return the updated [Voucher].
+     */
+    fun consume(voucher: Voucher): Voucher {
+        // -- make sure the voucher is still usable --
+        voucher.checkQuota()
+        voucher.checkExpired()
+        // -- decrease the quota --
+        voucher.quantity -= 1
+        return voucherRepository.save(voucher)
+    }
+
+    /**
+     * a function to give back one quota of the [Voucher], e.g. when the order using it is canceled.
+     *
+     * @param voucher the [Voucher] instance.
+     * @return the updated [Voucher].
+     */
+    fun release(voucher: Voucher): Voucher {
+        voucher.quantity += 1
+        return voucherRepository.save(voucher)
+    }
 }
