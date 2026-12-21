@@ -3,7 +3,7 @@
 | Item | Choice | Approx. cost |
 |---|---|---|
 | Dyno | 1 × **Eco** (512 MB, sleeps after 30 min idle) | $5/month Eco plan (1000 dyno-hours shared by all Eco apps) |
-| Database | Keep the existing **Neon** Postgres (free tier) | $0 |
+| Database | **Heroku Postgres `essential-0`** (1 GB, 20 connections) | ~$5/month |
 | Build | Heroku Gradle buildpack (`system.properties` pins Java 21, `./gradlew stage` builds the boot jar) | — |
 | Deploy | GitHub Actions: tests, then `git push` to Heroku, then a smoke test | — |
 
@@ -14,19 +14,21 @@
 
 ```sh
 heroku login
-heroku create <app-name> --stack heroku-24          # e.g. usc-engine
+heroku create <app-name> --region eu --stack heroku-24   # EU is the closest Common Runtime region to Indonesia
 heroku buildpacks:set heroku/gradle -a <app-name>
-heroku ps:type web=eco -a <app-name>                 # requires the Eco plan on the account
+heroku addons:create heroku-postgresql:essential-0 -a <app-name>
+heroku ps:type web=eco -a <app-name>                     # requires the Eco plan on the account
 ```
+
+The Postgres add-on sets `DATABASE_URL`. At dyno start the JVM buildpack derives `JDBC_DATABASE_URL`,
+`JDBC_DATABASE_USERNAME` and `JDBC_DATABASE_PASSWORD` (with SSL) from it, so **no database config vars are needed**.
+Flyway creates the `engine` schema and tables on the first boot.
 
 ### Config vars
 The app has **no secrets in the repo**. Set them as config vars:
 
 ```sh
 heroku config:set -a <app-name> \
-  JDBC_DATABASE_URL='jdbc:postgresql://<neon-host>/<db>?sslmode=require' \
-  JDBC_DATABASE_USERNAME='<neon-user>' \
-  JDBC_DATABASE_PASSWORD='<neon-password>' \
   JWT_SECRET="$(openssl rand -base64 64 | tr -d '\n')" \
   MAIL_USERNAME='<gmail-address>' \
   MAIL_PASSWORD='<gmail-app-password>' \
@@ -36,7 +38,7 @@ heroku config:set -a <app-name> \
 
 | Var | Required | Purpose |
 |---|---|---|
-| `JDBC_DATABASE_URL` / `_USERNAME` / `_PASSWORD` | yes | Postgres connection (Neon needs `?sslmode=require`) |
+| `DATABASE_URL` | set by the add-on | Heroku Postgres. The `JDBC_DATABASE_*` vars are derived from it automatically. Set them yourself only to use an external DB. |
 | `JWT_SECRET` | yes | Base64 HMAC key for signing JWTs. Changing it logs everyone out. |
 | `MAIL_USERNAME` / `MAIL_PASSWORD` | for emails | Gmail SMTP (app password) |
 | `FRONTEND_BASE_URL` | yes | Used in the password-reset link sent by email |
@@ -62,9 +64,10 @@ Otherwise set `VITE_BACKEND_API_URL` in the frontend to `https://<app-name>.hero
 ## 2. Decommission the old infra (after Heroku is verified)
 * Stop the `usc-engine` container on the EC2 host, then stop or terminate the instance and remove the `usc-ec2` self-hosted runner.
 * Delete the Docker Hub secrets (`DOCKER_USERNAME`, `DOCKER_PASSWORD`) from the repo.
+* Once any data you need is copied over (see the end of this doc), delete the Neon project. Its password leaked in git history.
 
 ## 3. Create the first admin (for the backoffice endpoints)
-Admins move orders through the statuses and mark COD payments as paid (`/v1/backoffice/orders`). Register the user normally, then run in Neon:
+Admins move orders through the statuses and mark COD payments as paid (`/v1/backoffice/orders`). Register the user normally, then run `heroku pg:psql -a <app-name>` and:
 
 ```sql
 INSERT INTO engine.roles (name, description, creator_id, updater_id)
@@ -87,4 +90,13 @@ SPRING_PROFILES_ACTIVE=local ./gradlew bootRun         # uses application-local.
 heroku logs --tail -a <app-name>
 heroku ps -a <app-name>
 heroku releases -a <app-name>                         # roll back with: heroku rollback vNN
+heroku pg:info -a <app-name>                          # DB size / connections
+heroku pg:backups:capture -a <app-name>               # manual backup (essential plans have no scheduled backups by default)
+```
+
+## Moving data from the old Neon database (optional)
+```sh
+pg_dump --no-owner --no-acl --schema=engine "<old-neon-connection-string>" > engine.sql
+heroku pg:psql -a <app-name> < engine.sql             # do this BEFORE the first boot, or reset the DB first:
+# heroku pg:reset -a <app-name> --confirm <app-name>
 ```
