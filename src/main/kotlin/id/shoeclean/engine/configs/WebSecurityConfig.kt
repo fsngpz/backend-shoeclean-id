@@ -56,6 +56,9 @@ class WebSecurityConfig(
             .authorizeHttpRequests {
                 // -- root --
                 it.requestMatchers("/").permitAll()
+                // -- error page: errors are forwarded here without the JWT filter running again, so it must be
+                // -- public, otherwise every 403/404/500 rendered by Spring Boot turns into a 401 --
+                it.requestMatchers("/error").permitAll()
                 // -- swagger --
                 it.requestMatchers("/swagger-ui/**", "/swagger-ui**", "/v3/api-docs/**", "/v3/api-docs**", "/v3/**")
                     .permitAll()
