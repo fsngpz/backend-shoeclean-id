@@ -2,6 +2,7 @@ package id.shoeclean.engine.exceptions
 
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.web.bind.annotation.ControllerAdvice
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -211,6 +212,58 @@ class ControllerExceptionHandler {
         // -- setup the instance of error response --
         val errorResponse = getErrorResponse(e)
         // -- return as response entity --
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorResponse)
+    }
+
+    /**
+     * Handle the exceptions that represent a missing resource.
+     *
+     * @param e the [RuntimeException].
+     * @return the [ErrorResponse] with [HttpStatus.NOT_FOUND].
+     */
+    @ExceptionHandler(
+        AccountNotFoundException::class,
+        VoucherNotFoundException::class,
+        TransactionNotFoundException::class
+    )
+    fun handleResourceNotFoundException(e: RuntimeException): ResponseEntity<ErrorResponse> {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(getErrorResponse(e))
+    }
+
+    /**
+     * Handle the VoucherExpiredException.
+     *
+     * @param e the [VoucherExpiredException].
+     * @return the [ErrorResponse] with [HttpStatus.BAD_REQUEST].
+     */
+    @ExceptionHandler
+    fun handleVoucherExpiredException(e: VoucherExpiredException): ResponseEntity<ErrorResponse> {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(getErrorResponse(e))
+    }
+
+    /**
+     * Handle the exceptions that represent a conflict with the current state of a resource.
+     *
+     * @param e the [RuntimeException].
+     * @return the [ErrorResponse] with [HttpStatus.CONFLICT].
+     */
+    @ExceptionHandler(InvalidOrderStatusException::class, DuplicateTransactionException::class)
+    fun handleConflictException(e: RuntimeException): ResponseEntity<ErrorResponse> {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(getErrorResponse(e))
+    }
+
+    /**
+     * Handle the malformed request body, e.g. invalid JSON or unknown enum value.
+     *
+     * @param e the [HttpMessageNotReadableException].
+     * @return the [ErrorResponse] with [HttpStatus.BAD_REQUEST].
+     */
+    @ExceptionHandler
+    fun handleHttpMessageNotReadableException(e: HttpMessageNotReadableException): ResponseEntity<ErrorResponse> {
+        val errorResponse = ErrorResponse(
+            type = e.javaClass.simpleName,
+            message = "malformed request body"
+        )
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorResponse)
     }
 
