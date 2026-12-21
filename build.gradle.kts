@@ -80,3 +80,8 @@ tasks.withType<Test> {
 tasks.getByName<Jar>("jar") {
     enabled = false
 }
+
+// Heroku's Gradle buildpack runs `./gradlew stage`; only build the boot jar (tests run in CI before deploy)
+tasks.register("stage") {
+    dependsOn("bootJar")
+}
