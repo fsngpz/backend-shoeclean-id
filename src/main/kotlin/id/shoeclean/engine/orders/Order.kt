@@ -48,7 +48,7 @@ class Order(
 
     @Enumerated(EnumType.STRING)
     @JdbcType(PostgreSQLEnumJdbcType::class)
-    val status: OrderStatus,
+    var status: OrderStatus,
     val totalPairs: Int
 ) : AuditableBaseEntity() {
     var uscId: String? = null

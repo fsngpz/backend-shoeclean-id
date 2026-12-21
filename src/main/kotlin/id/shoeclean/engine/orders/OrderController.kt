@@ -121,4 +121,21 @@ class OrderController(private val orderService: OrderService) {
         // -- confirm the order --
         return orderService.confirm(accountId, uscId, request.transactionMethod, request.voucherCode)
     }
+
+    /**
+     * a POST mapping to let the customer cancel the [Order]. Only allowed before the sneakers are picked up.
+     *
+     * @param uscId the urban sole care unique identifier.
+     * @param httpServletRequest the [HttpServletRequest] instance.
+     * @return the updated [OrderDetailResponse].
+     */
+    @PostMapping("/{uscId}/cancel")
+    @Operation(summary = "Cancel the order")
+    fun cancel(
+        @PathVariable uscId: String,
+        httpServletRequest: HttpServletRequest
+    ): OrderDetailResponse {
+        val accountId = httpServletRequest.getHeader("ID").toLong()
+        return orderService.cancel(accountId, uscId)
+    }
 }

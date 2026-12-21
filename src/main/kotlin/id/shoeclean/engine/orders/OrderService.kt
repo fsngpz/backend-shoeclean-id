@@ -4,9 +4,11 @@ import id.shoeclean.engine.accounts.AccountService
 import id.shoeclean.engine.addresses.AddressService
 import id.shoeclean.engine.catalogs.CatalogService
 import id.shoeclean.engine.catalogs.ServiceType
+import id.shoeclean.engine.exceptions.InvalidOrderStatusException
 import id.shoeclean.engine.exceptions.OrderNotFoundException
 import id.shoeclean.engine.transaction.EventNewTransactionRequest
 import id.shoeclean.engine.transaction.TransactionMethod
+import id.shoeclean.engine.transaction.TransactionService
 import id.shoeclean.engine.vouchers.Voucher
 import id.shoeclean.engine.vouchers.VoucherService
 import jakarta.transaction.Transactional
@@ -26,7 +28,8 @@ class OrderService(
     private val voucherService: VoucherService,
     private val orderSneakerService: OrderSneakerService,
     private val orderEventPublisher: OrderEventPublisher,
-    private val orderRepository: OrderRepository
+    private val orderRepository: OrderRepository,
+    private val transactionService: TransactionService
 ) {
     /**
      * a function to find the [Order] of a specific account and specific order unique identifier.
@@ -89,6 +92,13 @@ class OrderService(
         serviceType: ServiceType,
         totalPairs: Int
     ): SubmitOrderResponse {
+        // -- validate the request --
+        require(totalPairs in 1..MAX_PAIRS_PER_ORDER) {
+            "field totalPairs must be between 1 and $MAX_PAIRS_PER_ORDER"
+        }
+        require(sneakerIds.size <= totalPairs) {
+            "the number of sneakers cannot be greater than totalPairs"
+        }
         // -- get the account using given id --
         val account = accountService.get(accountId)
         // -- get the address using given id --
@@ -100,14 +110,14 @@ class OrderService(
         // -- save the instance order --
         orderRepository.save(order)
         // -- create the OrderSneaker --
-        orderSneakerService.createBulk(accountId, order, sneakerIds)
+        orderSneakerService.createBulk(accountId, order, sneakerIds.distinct())
         // -- map then return the instance --
         return order.toSubmitOrderResponse()
     }
 
     /**
-     * a function to handle confirm the [Order]. This function will set the voucher if any, and will send the event
-     * to create new transaction.
+     * a function to handle confirm the [Order]. This function will set the voucher if any, move the order to
+     * [OrderStatus.PENDING] and will send the event to create new transaction. An order can only be confirmed once.
      *
      * @param accountId the account unique identifier.
      * @param uscId the urban sole care unique identifier.
@@ -117,21 +127,60 @@ class OrderService(
     @Transactional
     fun confirm(accountId: Long, uscId: String, transactionMethod: TransactionMethod, voucherCode: String?) {
         val order = get(accountId, uscId)
+        // -- an order can only be confirmed once --
+        if (order.status != OrderStatus.PENDING_CONFIRMATION) {
+            throw InvalidOrderStatusException("order '$uscId' cannot be confirmed because it is ${order.status}")
+        }
         // -- setup the variable to store voucher instance --
         var voucher: Voucher? = null
-        // -- execute this block when voucherCode is not null --
-        if (voucherCode != null) {
-            // -- get the voucher --
+        // -- execute this block when voucherCode is not blank --
+        if (!voucherCode.isNullOrBlank()) {
+            // -- get the voucher and consume one of its quota --
             voucher = voucherService.get(voucherCode)
+            voucherService.consume(voucher)
         }
-        // -- set the voucher to order instance --
+        // -- set the voucher and the status to order instance --
         order.apply {
             this.voucher = voucher
+            this.status = OrderStatus.PENDING
         }
         // -- save the order instance --
         orderRepository.save(order)
         // -- publish the event order to create new transaction --
         publish(order, voucher, transactionMethod)
+    }
+
+    /**
+     * a function to let the customer cancel their own [Order]. Only allowed before the sneakers are picked up.
+     *
+     * @param accountId the account unique identifier.
+     * @param uscId the urban sole care unique identifier.
+     * @return the updated [OrderDetailResponse].
+     */
+    @Transactional
+    fun cancel(accountId: Long, uscId: String): OrderDetailResponse {
+        val order = get(accountId, uscId)
+        if (!order.status.isCancelableByCustomer) {
+            throw InvalidOrderStatusException("order '$uscId' cannot be canceled because it is ${order.status}")
+        }
+        return order.moveTo(OrderStatus.CANCELED).toOrderDetailResponse(order.voucher)
+    }
+
+    /**
+     * a private function to move the [Order] into the given status and apply the side effects.
+     *
+     * @param status the target [OrderStatus].
+     * @return the saved [Order].
+     */
+    private fun Order.moveTo(status: OrderStatus): Order {
+        this.status = status
+        val saved: Order? = orderRepository.save(this)
+        // -- when canceled, cancel the transaction and give back the voucher quota --
+        if (status == OrderStatus.CANCELED) {
+            transactionService.cancel(this)
+            this.voucher?.let { voucherService.release(it) }
+        }
+        return saved ?: this
     }
 
     /**
@@ -153,5 +202,9 @@ class OrderService(
         )
         // -- publish the event --
         orderEventPublisher.publish(request)
+    }
+
+    companion object {
+        const val MAX_PAIRS_PER_ORDER = 50
     }
 }
