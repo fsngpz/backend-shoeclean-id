@@ -1,5 +1,6 @@
 package id.shoeclean.engine.transaction
 
+import id.shoeclean.engine.configs.getAccountId
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
@@ -41,7 +42,7 @@ class TransactionController(private val transactionService: TransactionService) 
         httpServletRequest: HttpServletRequest
     ): Page<TransactionResponse> {
         // -- get the account id from header --
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- find all transaction --
         return transactionService.findAll(accountId, filter, createdAtFrom, createdAtTo, pageable).map {
             it.toResponse()

@@ -1,5 +1,6 @@
 package id.shoeclean.engine.orders
 
+import id.shoeclean.engine.configs.getAccountId
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
@@ -43,7 +44,7 @@ class OrderController(private val orderService: OrderService) {
         @PageableDefault(size = 10, sort = ["createdAt"], direction = Sort.Direction.DESC) pageable: Pageable,
         httpServletRequest: HttpServletRequest
     ): Page<OrderSummaryResponse> {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         return orderService.findAll(accountId, status, pageable)
     }
 
@@ -60,7 +61,7 @@ class OrderController(private val orderService: OrderService) {
         @PathVariable uscId: String,
         httpServletRequest: HttpServletRequest
     ): OrderDetailResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- get the details of order --
         return orderService.getDetails(accountId, uscId)
     }
@@ -80,7 +81,7 @@ class OrderController(private val orderService: OrderService) {
         @PathVariable voucherCode: String,
         httpServletRequest: HttpServletRequest
     ): OrderDetailResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- get the details of order using the voucher code--
         return orderService.applyVoucher(accountId, uscId, voucherCode)
     }
@@ -98,7 +99,7 @@ class OrderController(private val orderService: OrderService) {
         @RequestBody request: OrderRequest,
         httpServletRequest: HttpServletRequest
     ): SubmitOrderResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- validate the request body --
         requireNotNull(request.addressId) {
             "field addressId cannot be null"
@@ -137,7 +138,7 @@ class OrderController(private val orderService: OrderService) {
         @RequestBody request: OrderConfirmationRequest,
         httpServletRequest: HttpServletRequest
     ) {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- validate the transaction method --
         requireNotNull(request.transactionMethod) {
             "field transactionMethod cannot be null"
@@ -159,7 +160,7 @@ class OrderController(private val orderService: OrderService) {
         @PathVariable uscId: String,
         httpServletRequest: HttpServletRequest
     ): OrderDetailResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         return orderService.cancel(accountId, uscId)
     }
 }

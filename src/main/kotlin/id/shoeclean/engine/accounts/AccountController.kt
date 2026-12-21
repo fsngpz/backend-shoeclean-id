@@ -1,5 +1,6 @@
 package id.shoeclean.engine.accounts
 
+import id.shoeclean.engine.configs.getAccountId
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
@@ -27,7 +28,7 @@ class AccountController(private val accountService: AccountService) {
     @GetMapping("/details")
     @Operation(summary = "Get Account Details")
     fun getAccountDetails(httpServletRequest: HttpServletRequest): AccountDetailsResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- get the account details --
         return accountService.getDetails(accountId)
     }

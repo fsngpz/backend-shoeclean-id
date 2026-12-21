@@ -1,6 +1,7 @@
 package id.shoeclean.engine.addresses
 
 import com.fasterxml.jackson.databind.JsonNode
+import id.shoeclean.engine.configs.getAccountId
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
@@ -37,7 +38,7 @@ class AddressController(private val addressService: AddressService) : AddressSwa
      */
     @GetMapping("/{id}")
     override fun getAddress(@PathVariable id: Long, httpServletRequest: HttpServletRequest): AddressResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- get the address by id --
         return addressService.get(accountId, id).toResponse()
     }
@@ -56,7 +57,7 @@ class AddressController(private val addressService: AddressService) : AddressSwa
         @PageableDefault(sort = ["label"], direction = Sort.Direction.ASC) pageable: Pageable,
         httpServletRequest: HttpServletRequest
     ): Page<AddressResponse> {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- find all address --
         return addressService.findAll(accountId, filter, pageable)
     }
@@ -70,7 +71,7 @@ class AddressController(private val addressService: AddressService) : AddressSwa
     @PostMapping("/main/{addressId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     override fun setMainAddress(@PathVariable addressId: Long, httpServletRequest: HttpServletRequest) {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- set the main address --
         return addressService.setMainAddress(accountId, addressId)
     }
@@ -88,7 +89,7 @@ class AddressController(private val addressService: AddressService) : AddressSwa
         @RequestBody request: AddressRequestNullable,
         httpServletRequest: HttpServletRequest
     ): AddressResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- convert the Nullable request to Non Nullable --
         val nonNullRequest = request.toRequest()
         // -- create the new address --
@@ -117,7 +118,7 @@ class AddressController(private val addressService: AddressService) : AddressSwa
         @RequestBody request: JsonNode,
         httpServletRequest: HttpServletRequest
     ): AddressResponse {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- do patching of the Address --
         return addressService.patch(accountId, id, request).toResponse()
     }
@@ -131,7 +132,7 @@ class AddressController(private val addressService: AddressService) : AddressSwa
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     override fun delete(@PathVariable id: Long, httpServletRequest: HttpServletRequest) {
-        val accountId = httpServletRequest.getHeader("ID").toLong()
+        val accountId = httpServletRequest.getAccountId()
         // -- delete the address --
         addressService.delete(accountId, id)
     }
