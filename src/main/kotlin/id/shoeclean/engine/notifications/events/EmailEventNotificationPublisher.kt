@@ -32,11 +32,12 @@ class EmailEventNotificationPublisher(private val applicationEventPublisher: App
      * a function to publish the email forgot password event.
      *
      * @param recipient the recipient email address.
+     * @param tokenUid the one-time token to reset the password.
      */
-    fun publishEmailForgotPassword(recipient: String) {
+    fun publishEmailForgotPassword(recipient: String, tokenUid: String) {
         logger.info("Starting to publish email forgot password event : {}", recipient)
         // -- setup the application event --
-        val event = EmailForgotPasswordApplicationEvent(recipient)
+        val event = EmailForgotPasswordApplicationEvent(recipient, tokenUid)
         // -- publish the event --
         applicationEventPublisher.publishEvent(event)
         logger.info("Finished to publish email forgot password event : {}", recipient)

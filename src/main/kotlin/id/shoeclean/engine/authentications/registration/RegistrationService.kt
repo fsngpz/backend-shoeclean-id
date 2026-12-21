@@ -1,5 +1,6 @@
 package id.shoeclean.engine.authentications.registration
 
+import id.shoeclean.engine.authentications.passwords.PasswordService
 import id.shoeclean.engine.authentications.users.User
 import id.shoeclean.engine.authentications.users.UserRegistrationService
 import id.shoeclean.engine.notifications.events.EmailEventNotificationPublisher
@@ -31,6 +32,7 @@ class RegistrationService(
         require(!request.password.isNullOrEmpty()) {
             "field 'password' cannot be null or empty"
         }
+        PasswordService.validatePassword(request.password)
         // -- validate field 'attributes' --
         require(request.attributes != null) {
             "field 'attributes' cannot be null"

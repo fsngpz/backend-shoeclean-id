@@ -79,9 +79,10 @@ class UserService(private val userRepository: UserRepository) {
      * @param newPassword the new password.
      */
     fun updateUserPassword(user: User, newPassword: String) {
-        // -- setup new password of user --
+        // -- setup new password of user and invalidate the reset token so it can only be used once --
         user.apply {
             this.password = newPassword
+            this.tokenUid = null
         }
         userRepository.save(user)
     }

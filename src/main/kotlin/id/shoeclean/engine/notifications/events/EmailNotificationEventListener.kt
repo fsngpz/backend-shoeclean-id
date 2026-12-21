@@ -40,7 +40,7 @@ class EmailNotificationEventListener(private val emailSenderService: EmailSender
     fun handleEmailForgotPasswordEvent(event: EmailForgotPasswordApplicationEvent) {
         val recipient = event.getRecipient()
         logger.info("Received EmailForgotPasswordApplicationEvent for: $recipient")
-        emailSenderService.sendForgotPasswordMail(recipient)
+        emailSenderService.sendForgotPasswordMail(recipient, event.tokenUid)
         logger.info("Processed EmailForgotPasswordApplicationEvent for: $recipient")
     }
 }

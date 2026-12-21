@@ -113,4 +113,15 @@ class UserServiceTest(
         // -- verify --
         verify(mockUserRepository).findByEmail(any<String>())
     }
+
+    @Test
+    fun `updateUserPassword, sets the new password and invalidates the reset token`() {
+        val user = User(email = "john@mail.com", password = "old").apply { this.tokenUid = "token-123" }
+
+        userService.updateUserPassword(user, "new-hash")
+
+        assertThat(user.password).isEqualTo("new-hash")
+        assertThat(user.tokenUid).isNull()
+        verify(mockUserRepository).save(user)
+    }
 }

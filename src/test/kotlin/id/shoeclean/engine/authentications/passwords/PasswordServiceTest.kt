@@ -46,15 +46,17 @@ class PasswordServiceTest(@Autowired private val service: PasswordService) {
     fun `forgetPassword, success`() {
         val mockUser = mock<User>()
         // -- mock --
+        whenever(mockUser.email).thenReturn("johndoe@gmail.com")
         whenever(mockUserService.getByEmail(any<String>())).thenReturn(mockUser)
+        whenever(mockUserService.createTokenUid(any<User>())).thenReturn("token-123")
 
         // -- execute --
         assertAll({ service.forgetPassword("johndoe@gmail.com") })
 
-        // -- verify --
+        // -- verify the token is sent in the email --
         verify(mockUserService).getByEmail(any<String>())
         verify(mockUserService).createTokenUid(any<User>())
-        verify(mockEmailEventNotificationPublisher).publishEmailForgotPassword(any<String>())
+        verify(mockEmailEventNotificationPublisher).publishEmailForgotPassword("johndoe@gmail.com", "token-123")
     }
 
     @Test
@@ -63,7 +65,7 @@ class PasswordServiceTest(@Autowired private val service: PasswordService) {
         whenever(mockUserService.findByTokenUid(any<String>())).thenReturn(null)
 
         // -- execute --
-        assertThrows<NoSuchElementException> { service.resetPassword("tokenUid", "newpass") }
+        assertThrows<NoSuchElementException> { service.resetPassword("tokenUid", "newpassword") }
 
         // -- verify --
         verify(mockUserService).findByTokenUid(any<String>())
@@ -79,11 +81,19 @@ class PasswordServiceTest(@Autowired private val service: PasswordService) {
         whenever(mockPasswordEncoder.encode(any<String>())).thenReturn("n3wpa$$")
 
         // -- execute --
-        assertAll({ service.resetPassword("tokenUid", "newpass") })
+        assertAll({ service.resetPassword("tokenUid", "newpassword") })
 
         // -- verify --
         verify(mockUserService).findByTokenUid(any<String>())
         verify(mockPasswordEncoder).encode(any<String>())
         verify(mockUserService).updateUserPassword(any<User>(), any<String>())
+    }
+
+    @Test
+    fun `resetPassword, password too short`() {
+        assertThrows<IllegalArgumentException> { service.resetPassword("tokenUid", "short") }
+
+        verify(mockUserService, never()).findByTokenUid(any<String>())
+        verify(mockUserService, never()).updateUserPassword(any<User>(), any<String>())
     }
 }
